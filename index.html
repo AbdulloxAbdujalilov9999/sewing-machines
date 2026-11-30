@@ -180,6 +180,7 @@ tbody tr:hover{background:var(--surface2)}
 .badge.sold{background:var(--surface3); color:var(--muted)}
 .badge.low{background:var(--danger-dim); color:var(--danger)}
 .badge.ok{background:var(--success-dim); color:var(--success)}
+.badge.catalog{background:var(--surface3); color:var(--accent)}
 .tagNew{background:var(--accent-dim); color:var(--accent); padding:1px 7px; border-radius:6px; font-size:10px; font-weight:700; margin-left:6px}
 .tagReturned{background:var(--warn-dim); color:var(--gold); padding:1px 7px; border-radius:6px; font-size:10px; font-weight:700}
 .rowActions{display:flex; gap:6px; flex-wrap:wrap}
@@ -359,6 +360,7 @@ tbody tr:hover{background:var(--surface2)}
             <option value="lent">Band (berilgan)</option>
             <option value="lost">Yo'qolgan</option>
             <option value="sold">Sotilgan</option>
+            <option value="catalog">Buyurtma uchun (omborda emas)</option>
           </select>
         </div>
 
@@ -543,8 +545,8 @@ var FINANCE_PASSWORD = "0000";
 var DEFAULT_LOW_STOCK = 5;
 var KNOWN_BRANDS = ["Juki","Brother","Singer","Janome","Jack","Typical","Zoje","Pfaff","Bernina","Toyota","Elna","Necchi","Siruba","Pegasus","Yamata"];
 
-var MACHINE_STATUS = {stock:"Omborda", lent:"Band", lost:"Yo'qolgan", sold:"Sotilgan"};
-var MACHINE_STATUS_ICON = {stock:"package", lent:"handshake", lost:"alert-triangle", sold:"check-circle-2"};
+var MACHINE_STATUS = {stock:"Omborda", lent:"Band", lost:"Yo'qolgan", sold:"Sotilgan", catalog:"Buyurtma uchun"};
+var MACHINE_STATUS_ICON = {stock:"package", lent:"handshake", lost:"alert-triangle", sold:"check-circle-2", catalog:"book-open"};
 var PART_CATEGORY_SUGGESTIONS = ["Igna","Ip","Shpulka/moynak","Kamar (tasma)","Motor","Oyoqcha (presser foot)","Pedal","Ignabar/plastinka","Lampochka","Moy/moylash vositasi","Kabel/simlar","Tugma","Fermuar"];
 function iconForCategory(cat){ return ic("tag"); }
 
@@ -836,6 +838,8 @@ function render(){
    ============================================================ */
 function renderDashboard(){
   var ms = state.machines;
+  var ownedMs = ms.filter(function(m){return m.status!=="catalog";});
+  var catalogOnly = ms.length-ownedMs.length;
   var inStock = ms.filter(function(m){return m.status==="stock";}).length;
   var sold = ms.filter(function(m){return m.status==="sold";}).length;
   var lent = ms.filter(function(m){return m.status==="lent";}).length;
@@ -844,7 +848,7 @@ function renderDashboard(){
   var lowParts = state.parts.filter(function(p){ return Number(p.qty)<=(p.lowAt!=null?Number(p.lowAt):DEFAULT_LOW_STOCK); });
 
   var brandCounts = {};
-  ms.forEach(function(m){ var b=m.brand||"Boshqa"; brandCounts[b]=(brandCounts[b]||0)+1; });
+  ownedMs.forEach(function(m){ var b=m.brand||"Boshqa"; brandCounts[b]=(brandCounts[b]||0)+1; });
   var brandCards = Object.keys(brandCounts).sort(function(a,b){return brandCounts[b]-brandCounts[a];}).slice(0,6).map(function(b){
     return '<div class="kpi"><div class="lbl">'+esc(b)+'</div><div class="val">'+brandCounts[b]+'</div><div class="sub">dona</div></div>';
   }).join("");
@@ -852,14 +856,14 @@ function renderDashboard(){
   // simple 6-month purchase chart (machines bought per month)
   var months=[]; var now=new Date();
   for(var i=5;i>=0;i--){ var d=new Date(now.getFullYear(), now.getMonth()-i, 1); months.push({key:d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"), label:d.toLocaleDateString("uz",{month:"short"})}); }
-  var counts = months.map(function(mo){ return ms.filter(function(m){ return (m.buyDate||"").slice(0,7)===mo.key; }).length; });
+  var counts = months.map(function(mo){ return ownedMs.filter(function(m){ return (m.buyDate||"").slice(0,7)===mo.key; }).length; });
   var max = Math.max.apply(null, counts.concat([1]));
   var chartHtml = months.map(function(mo,i){
     var h = Math.round((counts[i]/max)*90)+6;
     return '<div class="chartBar" style="height:96px"><div class="fill" style="height:'+h+'px"></div><div class="lab">'+mo.label+'</div></div>';
   }).join("");
 
-  var recent = ms.slice(0,6).map(function(m){
+  var recent = ownedMs.slice(0,6).map(function(m){
     return '<li><span>'+esc(m.brand||"")+' '+esc(m.model||"")+'</span><span class="mono" style="color:var(--muted)">'+fmtDate(m.buyDate)+'</span></li>';
   }).join("") || '<li style="color:var(--muted)">Hali mashina qo\'shilmagan</li>';
 
@@ -869,7 +873,7 @@ function renderDashboard(){
 
   return ''+
   '<div class="kpiGrid">'+
-    '<div class="kpi"><div class="lbl">'+ic("scissors")+' Jami mashinalar</div><div class="val">'+ms.length+'</div></div>'+
+    '<div class="kpi"><div class="lbl">'+ic("scissors")+' Jami mashinalar</div><div class="val">'+ownedMs.length+'</div>'+(catalogOnly?'<div class="sub">+'+catalogOnly+' buyurtma uchun narxlar ro\'yxatida</div>':'')+'</div>'+
     '<div class="kpi success"><div class="lbl">'+ic("package")+' Omborda</div><div class="val">'+inStock+'</div></div>'+
     '<div class="kpi warn"><div class="lbl">'+ic("handshake")+' Band</div><div class="val">'+lent+'</div></div>'+
     '<div class="kpi danger"><div class="lbl">'+ic("alert-triangle")+' Yo\'qolgan</div><div class="val">'+lost+'</div></div>'+
