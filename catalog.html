@@ -115,7 +115,7 @@ function render(){
     grid.innerHTML='<div class="empty">Hech narsa topilmadi</div>';
   } else {
     grid.innerHTML = list.map(function(i){
-      var price = i.askPrice!=null ? '<div class="price">$'+Number(i.askPrice).toLocaleString("en-US")+'</div>' : '<div class="price ask">Narx so\'rov bilan</div>';
+      var price = i.askPrice!=null ? '<div class="price">'+(i.source==="part"?"":"$")+Number(i.askPrice).toLocaleString("en-US")+'</div>' : '<div class="price ask">Narx so\'rov bilan</div>';
       return '<div class="card"><div class="cat">'+iconFor(i.source,i.category)+' '+esc(i.category)+'</div><div class="name">'+esc(i.name)+(i.isNew?'<span class="badgeNew">Yangi</span>':'')+'</div>'+price+'</div>';
     }).join("");
   }

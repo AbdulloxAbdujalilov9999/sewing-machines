@@ -14,6 +14,8 @@ service cloud.firestore {
     match /parts/{id}      { allow read, write: if isStaff(); }
     match /partSales/{id}  { allow read, write: if isStaff(); }
     match /meta/{id}       { allow read, write: if isStaff(); }
+    match /activityLog/{id} { allow read, write: if isStaff(); }
+    match /adjustments/{id} { allow read, write: if isStaff(); }
 
     // Public mirrors for the customer-facing catalog.html page:
     // anyone can read (no login), only staff can write. Only ever

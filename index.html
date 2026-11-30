@@ -146,6 +146,10 @@ code.inline{background:var(--surface2); padding:2px 6px; border-radius:6px; font
 .rankList li{display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid var(--border)}
 .rankList li:last-child{border-bottom:none}
 .rankList .n{color:var(--muted); width:18px; flex:none}
+.activityList{max-height:420px; overflow:auto}
+.activityList li{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.activityList li.undone{opacity:.5}
+.activityList li .n{width:auto; white-space:nowrap}
 
 /* ---------- Table shell ---------- */
 .toolbar{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:14px}
@@ -441,8 +445,8 @@ tbody tr:hover{background:var(--surface2)}
           <div class="field"><label>Kam qoldiq chegarasi</label><input type="number" id="p_lowAt" min="0" value="5"></div>
         </div>
         <div class="fieldRow">
-          <div class="field"><label>Tannarx (1 dona, $)</label><input type="number" step="0.01" id="p_buyPrice"></div>
-          <div class="field"><label>Sotish narxi (1 dona, $)</label><input type="number" step="0.01" id="p_askPrice"></div>
+          <div class="field"><label>Tannarx (1 dona)</label><input type="number" step="0.01" id="p_buyPrice"></div>
+          <div class="field"><label>Sotish narxi (1 dona)</label><input type="number" step="0.01" id="p_askPrice"></div>
         </div>
         <div class="field"><label>Izoh</label><textarea id="p_note" rows="2"></textarea></div>
         <label class="checkRow"><input type="checkbox" id="p_showCatalog" checked> Ommaviy katalogda ko'rsatilsin</label>
@@ -465,7 +469,7 @@ tbody tr:hover{background:var(--surface2)}
         <div class="field"><label id="sp_available">Mavjud: —</label></div>
         <div class="fieldRow">
           <div class="field"><label>Miqdor</label><input type="number" id="sp_qty" min="1" required></div>
-          <div class="field"><label>Narx (1 dona, $)</label><input type="number" step="0.01" id="sp_price" required></div>
+          <div class="field"><label>Narx (1 dona)</label><input type="number" step="0.01" id="sp_price" required></div>
         </div>
         <div class="fieldRow">
           <div class="field"><label>Xaridor (ixtiyoriy)</label><input id="sp_buyer"></div>
@@ -474,6 +478,27 @@ tbody tr:hover{background:var(--surface2)}
         <div class="field"><label>Izoh</label><input id="sp_note"></div>
       </div>
       <div class="modalFoot"><button type="button" class="btn ghost" data-close="sellPartModal">Bekor qilish</button><button type="submit" class="btn primary">Sotish</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- ============ ADJUSTMENT (PUL YECHISH) MODAL ============ -->
+<div class="overlay hidden" id="adjustModal">
+  <div class="modal sm">
+    <div class="modalHead"><h3><i data-lucide="minus-circle" class="ic"></i> Pul yechish / tuzatish</h3><button class="closeX" data-close="adjustModal"><i data-lucide="x" class="ic"></i></button></div>
+    <form id="adjustForm">
+      <div class="modalBody">
+        <div class="field"><label>Qaysi bo'limdan</label>
+          <select id="adj_section">
+            <option value="general">Umumiy (sof foydadan)</option>
+            <option value="machines">Mashinalar foydasidan</option>
+            <option value="parts">Ehtiyot qismlar foydasidan</option>
+          </select>
+        </div>
+        <div class="field"><label>Summa</label><input type="number" step="0.01" min="0.01" id="adj_amount" required></div>
+        <div class="field"><label>Izoh (ixtiyoriy)</label><input id="adj_note" placeholder="Sabab ko'rsatish shart emas"></div>
+      </div>
+      <div class="modalFoot"><button type="button" class="btn ghost" data-close="adjustModal">Bekor qilish</button><button type="submit" class="btn danger">Yechish</button></div>
     </form>
   </div>
 </div>
@@ -532,6 +557,8 @@ var state = {
   machines: [],
   parts: [],
   partSales: [],
+  activityLog: [],
+  adjustments: [],
   notes: "",
   sheetSyncUrl: "",
   financeUnlocked: false,
@@ -547,7 +574,7 @@ var state = {
   html5QrInstance: null
 };
 
-var db=null, auth=null, machinesCol=null, partsCol=null, partSalesCol=null, catalogMachinesCol=null, catalogPartsCol=null;
+var db=null, auth=null, machinesCol=null, partsCol=null, partSalesCol=null, catalogMachinesCol=null, catalogPartsCol=null, activityLogCol=null, adjustmentsCol=null;
 
 /* ============================================================
    HELPERS
@@ -560,7 +587,9 @@ function qs(sel,root){ return (root||document).querySelector(sel); }
 function qsa(sel,root){ return Array.prototype.slice.call((root||document).querySelectorAll(sel)); }
 function todayStr(){ return new Date().toISOString().slice(0,10); }
 function fmtMoney(n){ if(n==null||n==="") return "—"; var v=Number(n); return "$"+v.toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2}); }
+function fmtNum(n){ if(n==null||n==="") return "—"; var v=Number(n); return v.toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:2}); }
 function fmtDate(s){ if(!s) return "—"; return s; }
+function fmtDateTime(s){ if(!s) return "—"; try{ var d=new Date(s); return d.toLocaleDateString("en-GB")+" "+d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return s; } }
 function num(v){ var n=parseFloat(v); return isNaN(n)?null:n; }
 function toast(msg,type){
   var el=document.createElement("div");
@@ -579,6 +608,58 @@ qsa(".overlay").forEach(function(ov){
 });
 
 function profitOf(buy,sell){ if(buy==null||sell==null) return null; return sell-buy; }
+
+/* ============================================================
+   ACTIVITY LOG / UNDO
+   ============================================================ */
+function snap(obj){ if(!obj) return null; var c=Object.assign({},obj); delete c.id; return c; }
+function logActivity(opts){
+  if(!activityLogCol) return;
+  activityLogCol.add(Object.assign({undone:false, createdAt:new Date().toISOString(), seq:Date.now()}, opts)).catch(function(err){ console.error("activity log failed",err); });
+}
+function undoActivity(entryId){
+  var entry = state.activityLog.find(function(x){return x.id===entryId;});
+  if(!entry || entry.undone) return;
+  showConfirm("Amalni bekor qilish", "\""+entry.label+"\" amalini bekor qilasizmi?", function(){
+    if(entry.col==="partSale"){
+      var batch = db.batch();
+      batch.delete(partSalesCol.doc(entry.docId));
+      batch.update(partsCol.doc(entry.extra.partId), {qty: entry.extra.priorQty, updatedAt:new Date().toISOString()});
+      batch.update(activityLogCol.doc(entry.id), {undone:true});
+      batch.commit().then(function(){
+        toast("Bekor qilindi","ok");
+        var p = state.parts.find(function(x){return x.id===entry.extra.partId;});
+        syncToSheet("upsert","parts",entry.extra.partId,Object.assign({},p,{qty:entry.extra.priorQty}));
+      }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
+      return;
+    }
+    if(entry.col==="adjustment"){
+      var b2 = db.batch();
+      b2.delete(adjustmentsCol.doc(entry.docId));
+      b2.update(activityLogCol.doc(entry.id), {undone:true});
+      b2.commit().then(function(){ toast("Bekor qilindi","ok"); }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
+      return;
+    }
+    var colRef = entry.col==="machines" ? machinesCol : partsCol;
+    var ref = colRef.doc(entry.docId);
+    var action;
+    if(entry.after && !entry.before) action = ref.delete();
+    else if(entry.before) action = ref.set(entry.before);
+    else action = Promise.resolve();
+    action.then(function(){
+      return activityLogCol.doc(entry.id).update({undone:true});
+    }).then(function(){
+      toast("Bekor qilindi","ok");
+      if(entry.col==="machines"){
+        syncToSheet(entry.before?"upsert":"delete","machines",entry.docId,entry.before||null);
+        syncMachineToCatalog(entry.docId, entry.before||{showCatalog:false,status:"deleted"});
+      } else if(entry.col==="parts"){
+        syncToSheet(entry.before?"upsert":"delete","parts",entry.docId,entry.before||null);
+        syncPartToCatalog(entry.docId, entry.before||{showCatalog:false,qty:0});
+      }
+    }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
+  });
+}
 
 /* ============================================================
    FIREBASE INIT
@@ -601,6 +682,8 @@ function init(){
     partSalesCol = db.collection("partSales");
     catalogMachinesCol = db.collection("catalog_machines");
     catalogPartsCol = db.collection("catalog_parts");
+    activityLogCol = db.collection("activityLog");
+    adjustmentsCol = db.collection("adjustments");
   }catch(e){
     console.error(e);
     $("setupScreen").classList.remove("hidden");
@@ -656,6 +739,16 @@ function startListeners(){
   partSalesCol.orderBy("seq","desc").limit(3000).onSnapshot(function(snap){
     state.partSales = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
     render();
+  }, function(err){ console.error(err); });
+
+  activityLogCol.orderBy("seq","desc").limit(300).onSnapshot(function(snap){
+    state.activityLog = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
+    if(state.tab==="finance") render();
+  }, function(err){ console.error(err); });
+
+  adjustmentsCol.orderBy("seq","desc").limit(3000).onSnapshot(function(snap){
+    state.adjustments = snap.docs.map(function(d){ return Object.assign({id:d.id}, d.data()); });
+    if(state.tab==="finance") render();
   }, function(err){ console.error(err); });
 
   db.collection("meta").doc("notes").onSnapshot(function(doc){
@@ -950,20 +1043,30 @@ $("machineForm").addEventListener("submit", function(e){
   else if(prior && prior.soldAt) data.soldAt = prior.soldAt;
 
   if(id){
+    var afterUpdate = Object.assign({}, prior, data);
     machinesCol.doc(id).update(data).then(function(){
-      toast("Saqlandi","ok"); closeModal("machineModal"); syncToSheet("upsert","machines",id,Object.assign({},prior,data)); syncMachineToCatalog(id, Object.assign({},prior,data));
+      toast("Saqlandi","ok"); closeModal("machineModal"); syncToSheet("upsert","machines",id,afterUpdate); syncMachineToCatalog(id, afterUpdate);
+      var becameSold = status==="sold" && !(prior && prior.status==="sold");
+      logActivity({col:"machines", docId:id, before:snap(prior), after:snap(afterUpdate),
+        label:(becameSold?"Mashina sotildi: ":"Mashina tahrirlandi: ")+(data.brand||"")+" "+(data.model||"")});
     }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
   } else {
     data.createdAt = now; data.seq = Date.now();
     machinesCol.add(data).then(function(ref){
       toast("Qo'shildi","ok"); closeModal("machineModal"); syncToSheet("upsert","machines",ref.id,data); syncMachineToCatalog(ref.id, data);
+      logActivity({col:"machines", docId:ref.id, before:null, after:snap(Object.assign({id:ref.id},data)),
+        label:"Mashina qo'shildi (sotib olindi): "+(data.brand||"")+" "+(data.model||"")});
     }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
   }
 });
 $("machineDeleteBtn").addEventListener("click", function(){
   var id = state.editingMachineId;
+  var prior = state.machines.find(function(x){return x.id===id;});
   showConfirm("Mashinani o'chirish","Bu amalni ortga qaytarib bo'lmaydi. Davom etasizmi?", function(){
-    machinesCol.doc(id).delete().then(function(){ toast("O'chirildi","ok"); closeModal("machineModal"); syncToSheet("delete","machines",id,null); catalogMachinesCol.doc(id).delete().catch(function(){}); });
+    machinesCol.doc(id).delete().then(function(){
+      toast("O'chirildi","ok"); closeModal("machineModal"); syncToSheet("delete","machines",id,null); catalogMachinesCol.doc(id).delete().catch(function(){});
+      logActivity({col:"machines", docId:id, before:snap(prior), after:null, label:"Mashina o'chirildi: "+(prior?prior.brand+" "+prior.model:"")});
+    });
   });
 });
 
@@ -989,20 +1092,31 @@ $("soldForm").addEventListener("submit", function(e){
     sellNote:$("s_note").value.trim(), updatedAt: now,
     soldAt: (prior && prior.status==="sold" && prior.soldAt) ? prior.soldAt : now
   };
+  var afterSold = Object.assign({}, prior, data);
   machinesCol.doc(id).update(data).then(function(){
-    toast("Sotildi deb belgilandi","ok"); closeModal("soldModal"); syncToSheet("upsert","machines",id,Object.assign({},prior,data));
+    toast("Sotildi deb belgilandi","ok"); closeModal("soldModal"); syncToSheet("upsert","machines",id,afterSold);
+    logActivity({col:"machines", docId:id, before:snap(prior), after:snap(afterSold), label:"Mashina sotildi: "+(prior?prior.brand+" "+prior.model:"")});
   });
 });
 function quickSetStatus(id, status){
-  machinesCol.doc(id).update({status:status, updatedAt:new Date().toISOString()}).then(function(){
+  var prior = state.machines.find(function(x){return x.id===id;});
+  var afterData = Object.assign({}, prior, {status:status, updatedAt:new Date().toISOString()});
+  machinesCol.doc(id).update({status:status, updatedAt:afterData.updatedAt}).then(function(){
     toast("Holati yangilandi","ok");
-    var prior = state.machines.find(function(x){return x.id===id;});
-    syncToSheet("upsert","machines",id,Object.assign({},prior,{status:status}));
+    syncToSheet("upsert","machines",id,afterData);
+    logActivity({col:"machines", docId:id, before:snap(prior), after:snap(afterData), label:"Mashina holati: "+(prior?prior.brand+" "+prior.model:"")+" -> "+(MACHINE_STATUS[status]||status)});
   });
 }
 function confirmReturn(id){
   showConfirm("Mashinani qaytarib olish","Holati qaytadan \"Omborda\" qilinadi, sotuv ma'lumotlari tarix sifatida saqlanadi.", function(){
-    machinesCol.doc(id).update({status:"stock", returnedAt:new Date().toISOString(), updatedAt:new Date().toISOString()}).then(function(){ toast("Qaytarildi","ok"); });
+    var prior = state.machines.find(function(x){return x.id===id;});
+    var now = new Date().toISOString();
+    var afterData = Object.assign({}, prior, {status:"stock", returnedAt:now, updatedAt:now});
+    machinesCol.doc(id).update({status:"stock", returnedAt:now, updatedAt:now}).then(function(){
+      toast("Qaytarildi","ok");
+      syncToSheet("upsert","machines",id,afterData);
+      logActivity({col:"machines", docId:id, before:snap(prior), after:snap(afterData), label:"Mashina qaytarib olindi: "+(prior?prior.brand+" "+prior.model:"")});
+    });
   });
 }
 
@@ -1042,8 +1156,8 @@ function renderPartsView(){
       '<td data-label="Kategoriya"><span class="cellVal">'+iconForCategory(p.category)+' '+esc(p.category||"—")+'</span></td>'+
       '<td class="mono" data-label="SKU"><span class="cellVal">'+esc(p.sku||"—")+'</span></td>'+
       '<td data-label="Miqdor"><span class="cellVal"><span class="badge '+(low?"low":"ok")+'">'+p.qty+' dona</span></span></td>'+
-      '<td class="mono" data-label="Tannarx"><span class="cellVal">'+fmtMoney(p.buyPrice)+'</span></td>'+
-      '<td class="mono" data-label="Sotish narxi"><span class="cellVal">'+fmtMoney(p.askPrice)+'</span></td>'+
+      '<td class="mono" data-label="Tannarx"><span class="cellVal">'+fmtNum(p.buyPrice)+'</span></td>'+
+      '<td class="mono" data-label="Sotish narxi"><span class="cellVal">'+fmtNum(p.askPrice)+'</span></td>'+
       '<td class="cellActions"><div class="rowActions"><button class="btn sm" data-pedit="'+p.id+'">'+ic("pencil")+' Tahrir</button><button class="btn sm success" data-psell="'+p.id+'">'+ic("dollar-sign")+' Sotish</button></div></td>'+
     '</tr>';
   }).join("") || '<tr><td class="cellEmpty" colspan="7"><div class="emptyState"><div class="big">'+ic("wrench")+'</div>Hech narsa topilmadi</div></td></tr>';
@@ -1087,6 +1201,7 @@ function openPartModal(id){
 $("partForm").addEventListener("submit", function(e){
   e.preventDefault();
   var id = state.editingPartId;
+  var prior = id ? state.parts.find(function(x){return x.id===id;}) : null;
   var now = new Date().toISOString();
   var data = {
     name:$("p_name").value.trim(), category:$("p_category").value.trim(), compat:$("p_compat").value.trim(),
@@ -1096,16 +1211,28 @@ $("partForm").addEventListener("submit", function(e){
     note:$("p_note").value.trim(), showCatalog:$("p_showCatalog").checked, updatedAt: now
   };
   if(id){
-    partsCol.doc(id).update(data).then(function(){ toast("Saqlandi","ok"); closeModal("partModal"); syncToSheet("upsert","parts",id,data); syncPartToCatalog(id,data); });
+    var afterUpdate = Object.assign({}, prior, data);
+    partsCol.doc(id).update(data).then(function(){
+      toast("Saqlandi","ok"); closeModal("partModal"); syncToSheet("upsert","parts",id,afterUpdate); syncPartToCatalog(id,afterUpdate);
+      var qtyLabel = (prior && data.qty>prior.qty) ? "Miqdor oshirildi: " : (prior && data.qty<prior.qty) ? "Miqdor kamaytirildi: " : "Ehtiyot qism tahrirlandi: ";
+      logActivity({col:"parts", docId:id, before:snap(prior), after:snap(afterUpdate), label:qtyLabel+(data.name||"")});
+    });
   } else {
     data.createdAt=now; data.seq=Date.now();
-    partsCol.add(data).then(function(ref){ toast("Qo'shildi","ok"); closeModal("partModal"); syncToSheet("upsert","parts",ref.id,data); syncPartToCatalog(ref.id,data); });
+    partsCol.add(data).then(function(ref){
+      toast("Qo'shildi","ok"); closeModal("partModal"); syncToSheet("upsert","parts",ref.id,data); syncPartToCatalog(ref.id,data);
+      logActivity({col:"parts", docId:ref.id, before:null, after:snap(Object.assign({id:ref.id},data)), label:"Ehtiyot qism qo'shildi: "+(data.name||"")+" ("+data.qty+" dona)"});
+    });
   }
 });
 $("partDeleteBtn").addEventListener("click", function(){
   var id = state.editingPartId;
+  var prior = state.parts.find(function(x){return x.id===id;});
   showConfirm("Ehtiyot qismni o'chirish","Bu amalni ortga qaytarib bo'lmaydi. Davom etasizmi?", function(){
-    partsCol.doc(id).delete().then(function(){ toast("O'chirildi","ok"); closeModal("partModal"); syncToSheet("delete","parts",id,null); catalogPartsCol.doc(id).delete().catch(function(){}); });
+    partsCol.doc(id).delete().then(function(){
+      toast("O'chirildi","ok"); closeModal("partModal"); syncToSheet("delete","parts",id,null); catalogPartsCol.doc(id).delete().catch(function(){});
+      logActivity({col:"parts", docId:id, before:snap(prior), after:null, label:"Ehtiyot qism o'chirildi: "+(prior?prior.name:"")});
+    });
   });
 });
 
@@ -1132,17 +1259,22 @@ $("sellPartForm").addEventListener("submit", function(e){
     buyer:$("sp_buyer").value.trim(), saleDate:$("sp_date").value, note:$("sp_note").value.trim(),
     createdAt:now, seq:Date.now()
   };
+  var saleRef = partSalesCol.doc();
+  var priorQty = 0;
   db.runTransaction(function(tx){
     var ref = partsCol.doc(id);
     return tx.get(ref).then(function(doc){
       var cur = doc.data().qty||0;
+      priorQty = cur;
       if(qty>cur) throw new Error("Omborda yetarli miqdor yo'q");
       tx.update(ref, {qty: cur-qty, updatedAt: now});
-      tx.set(partSalesCol.doc(), saleData);
+      tx.set(saleRef, saleData);
     });
   }).then(function(){
     toast("Sotildi","ok"); closeModal("sellPartModal");
-    syncToSheet("upsert","parts",id,Object.assign({},p,{qty:p.qty-qty}));
+    syncToSheet("upsert","parts",id,Object.assign({},p,{qty:priorQty-qty}));
+    logActivity({col:"partSale", docId:saleRef.id, before:null, after:saleData, extra:{partId:id, priorQty:priorQty},
+      label:"Sotildi: "+qty+" x "+p.name});
   }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
 });
 
@@ -1180,7 +1312,13 @@ function renderFinance(){
   var machineRevenue = soldMachines.reduce(function(a,m){ return a+(m.sellPrice||0); },0);
   var partsProfit = state.partSales.reduce(function(a,s){ var unitP = (s.unitBuyPriceAtSale!=null)? (s.unitSellPrice-s.unitBuyPriceAtSale) : 0; return a+unitP*s.qty; },0);
   var partsRevenue = state.partSales.reduce(function(a,s){ return a+s.unitSellPrice*s.qty; },0);
-  var totalProfit = machineProfit+partsProfit;
+  var adj = state.adjustments;
+  var adjGeneral = adj.filter(function(a){return a.section==="general";}).reduce(function(a,x){return a+(x.amount||0);},0);
+  var adjMachines = adj.filter(function(a){return a.section==="machines";}).reduce(function(a,x){return a+(x.amount||0);},0);
+  var adjParts = adj.filter(function(a){return a.section==="parts";}).reduce(function(a,x){return a+(x.amount||0);},0);
+  machineProfit -= adjMachines;
+  partsProfit -= adjParts;
+  var totalProfit = machineProfit+partsProfit-adjGeneral;
   var totalRevenue = machineRevenue+partsRevenue;
   var stockValue = state.machines.filter(function(m){return m.status==="stock";}).reduce(function(a,m){ return a+(m.buyPrice||0); },0)
                  + state.parts.reduce(function(a,p){ return a+((p.buyPrice||0)*(p.qty||0)); },0);
@@ -1191,6 +1329,12 @@ function renderFinance(){
   var buyers={}; soldMachines.forEach(function(m){ if(m.buyer) buyers[m.buyer]=(buyers[m.buyer]||0)+1; });
   var topBuyers = Object.keys(buyers).sort(function(a,b){return buyers[b]-buyers[a];}).slice(0,5);
 
+  var recentActivity = state.activityLog.slice(0,30);
+  var activityRows = recentActivity.map(function(a){
+    return '<li class="'+(a.undone?"undone":"")+'"><span class="n" style="color:var(--muted); font-size:11.5px">'+fmtDateTime(a.createdAt)+'</span><span style="flex:1">'+esc(a.label)+(a.undone?' <i style="color:var(--muted)">(bekor qilingan)</i>':'')+'</span>'+
+      (a.undone?'':'<button class="btn sm ghost" data-undo="'+a.id+'">'+ic("undo-2")+' Bekor qilish</button>')+'</li>';
+  }).join("") || '<li style="color:var(--muted)">Hali amallar yo\'q</li>';
+
   return ''+
   '<div class="kpiGrid">'+
     '<div class="kpi success"><div class="lbl">Sof foyda</div><div class="val">'+fmtMoney(totalProfit)+'</div></div>'+
@@ -1199,13 +1343,15 @@ function renderFinance(){
     '<div class="kpi danger"><div class="lbl">Yo\'qolgan zarar</div><div class="val">'+fmtMoney(lostValue)+'</div></div>'+
   '</div>'+
   '<div class="grid2">'+
-    '<div class="card"><h3>'+ic("scissors")+' Mashinalar bo\'yicha foyda</h3><div>Foyda: <b class="mono">'+fmtMoney(machineProfit)+'</b></div><div>Sotuv: <b class="mono">'+fmtMoney(machineRevenue)+'</b></div><div style="color:var(--muted); font-size:12px; margin-top:6px">'+soldMachines.length+' ta mashina sotilgan</div></div>'+
-    '<div class="card"><h3>'+ic("wrench")+' Ehtiyot qismlar bo\'yicha foyda</h3><div>Foyda: <b class="mono">'+fmtMoney(partsProfit)+'</b></div><div>Sotuv: <b class="mono">'+fmtMoney(partsRevenue)+'</b></div><div style="color:var(--muted); font-size:12px; margin-top:6px">'+state.partSales.length+' ta sotuv tranzaksiyasi</div></div>'+
+    '<div class="card"><h3>'+ic("scissors")+' Mashinalar bo\'yicha foyda</h3><div>Foyda: <b class="mono">'+fmtMoney(machineProfit)+'</b></div><div>Sotuv: <b class="mono">'+fmtMoney(machineRevenue)+'</b></div><div style="color:var(--muted); font-size:12px; margin-top:6px">'+soldMachines.length+' ta mashina sotilgan'+(adjMachines?' • yechilgan: '+fmtMoney(adjMachines):'')+'</div></div>'+
+    '<div class="card"><h3>'+ic("wrench")+' Ehtiyot qismlar bo\'yicha foyda</h3><div>Foyda: <b class="mono">'+fmtNum(partsProfit)+'</b></div><div>Sotuv: <b class="mono">'+fmtNum(partsRevenue)+'</b></div><div style="color:var(--muted); font-size:12px; margin-top:6px">'+state.partSales.length+' ta sotuv tranzaksiyasi'+(adjParts?' • yechilgan: '+fmtNum(adjParts):'')+'</div></div>'+
   '</div>'+
   '<div class="grid2">'+
     '<div class="card"><h3>'+ic("truck")+' Kimlardan ko\'p sotib olasiz</h3><ul class="rankList">'+(topSuppliers.map(function(s,i){return '<li><span class="n">'+(i+1)+'.</span><span>'+esc(s)+'</span><span class="mono">'+suppliers[s]+'</span></li>';}).join("")||'<li style="color:var(--muted)">Ma\'lumot yo\'q</li>')+'</ul></div>'+
     '<div class="card"><h3>'+ic("shopping-bag")+' Kimlar ko\'p sotib oladi</h3><ul class="rankList">'+(topBuyers.map(function(s,i){return '<li><span class="n">'+(i+1)+'.</span><span>'+esc(s)+'</span><span class="mono">'+buyers[s]+'</span></li>';}).join("")||'<li style="color:var(--muted)">Ma\'lumot yo\'q</li>')+'</ul></div>'+
   '</div>'+
+  '<div class="card"><h3>'+ic("minus-circle")+' Pul yechish</h3><p style="color:var(--muted); font-size:13px">Har qanday bo\'limdan, sababsiz pul yechib qo\'yish mumkin.</p><button class="btn danger" id="openAdjustBtn">'+ic("minus-circle")+' Pul yechish</button></div>'+
+  '<div class="card"><h3>'+ic("history")+' So\'nggi amallar</h3><ul class="rankList activityList">'+activityRows+'</ul></div>'+
   '<div class="card"><h3>'+ic("bar-chart-3")+' Hisobotni yuklab olish</h3><button class="btn" id="exportBtn">'+ic("download")+' Excel ga eksport</button></div>';
 }
 function wireFinance(){
@@ -1231,7 +1377,28 @@ function wireFinance(){
       XLSX.writeFile(wb, "vip-tikuv-hisobot-"+todayStr()+".xlsx");
     });
   }
+  var openAdjustBtn = $("openAdjustBtn");
+  if(openAdjustBtn) openAdjustBtn.addEventListener("click", function(){
+    $("adj_section").value="general"; $("adj_amount").value=""; $("adj_note").value="";
+    openModal("adjustModal");
+  });
+  qsa("[data-undo]").forEach(function(btn){
+    btn.addEventListener("click", function(){ undoActivity(btn.getAttribute("data-undo")); });
+  });
 }
+$("adjustForm").addEventListener("submit", function(e){
+  e.preventDefault();
+  var amount = num($("adj_amount").value);
+  if(!amount || amount<=0){ toast("Summani to'g'ri kiriting","err"); return; }
+  var section = $("adj_section").value;
+  var now = new Date().toISOString();
+  var data = {amount:amount, section:section, note:$("adj_note").value.trim(), createdAt:now, seq:Date.now()};
+  adjustmentsCol.add(data).then(function(ref){
+    toast("Yechildi","ok"); closeModal("adjustModal");
+    var sectionLabel = section==="machines"?"Mashinalar":section==="parts"?"Ehtiyot qismlar":"Umumiy";
+    logActivity({col:"adjustment", docId:ref.id, before:null, after:data, label:"Pul yechildi: -"+fmtMoney(amount)+" ("+sectionLabel+")"+(data.note?" — "+data.note:"")});
+  }).catch(function(err){ toast("Xatolik: "+err.message,"err"); });
+});
 
 /* ============================================================
    SETTINGS
