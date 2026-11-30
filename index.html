@@ -1112,7 +1112,7 @@ $("partDeleteBtn").addEventListener("click", function(){
 function openSellPartModal(id){
   state.sellPartId=id;
   var p = state.parts.find(function(x){return x.id===id;});
-  $("sp_available").textContent = "Mavjud: "+p.qty+" dona — "+esc(p.name);
+  $("sp_available").textContent = "Mavjud: "+p.qty+" dona — "+p.name;
   $("sp_qty").value=1; $("sp_qty").max=p.qty;
   $("sp_price").value = p.askPrice!=null?p.askPrice:"";
   $("sp_buyer").value=""; $("sp_date").value=todayStr(); $("sp_note").value="";
